@@ -13,7 +13,8 @@
     "pitchapi:preflight": "node scripts/pitchapi-import.mjs preflight",
     "pitchapi:fetch": "node scripts/pitchapi-import.mjs fetch",
     "pitchapi:report": "node scripts/pitchapi-import.mjs report",
-    "pitchapi:run": "node scripts/pitchapi-import.mjs run"
+    "pitchapi:run": "node scripts/pitchapi-import.mjs run",
+    "pitchapi:load": "node scripts/pitchapi-load.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
