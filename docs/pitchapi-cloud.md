@@ -1,0 +1,3 @@
+# Cloud ingestion
+
+Private queue, Storage and worker. Phase starts paused. Worker authenticates the scheduler using Vault. Configure PITCHAPI_API_KEY as an Edge Function secret in the dashboard. No keys in Git. Enable planning after health check: 11 catalogue/schedule requests then 2 sample fixtures (8 requests); stops at ready. Explicit phase transition to running required for the large download. Cache gzip responses in a private bucket with deterministic paths. Retries reuse persisted responses; a crash between external response and cache write can require one repeated request. No public table changes. Season aggregation and publication follow ingestion. No automated refresh yet.
