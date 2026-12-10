@@ -355,7 +355,7 @@ function TalentLensPlusInner() {
   const searchParams = useSearchParams()
   const currentLeague = searchParams.get('league') || 'Bundesliga'
 
-  const { players, loading, error: loadError } = useLeaguePlayers<PlayerStats[]>(currentLeague)
+  const { players, loading, error: loadError } = useLeaguePlayers<PlayerStats>(currentLeague)
   const [activeMetric, setActiveMetric] = useState<MetricKey>('TLS')
   const [posFilter, setPosFilter] = useState('ALL')
   const [minMinutes, setMinMinutes] = useState(900)

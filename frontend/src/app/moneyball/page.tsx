@@ -37,7 +37,7 @@ function MoneyballInner() {
   const searchParams = useSearchParams()
   const currentLeague = searchParams.get('league') || 'Bundesliga'
 
-  const { players, loading, error: loadError } = useLeaguePlayers<PlayerWithStats[]>(currentLeague)
+  const { players, loading, error: loadError } = useLeaguePlayers<PlayerWithStats>(currentLeague)
   const [filters, setFilters] = useState<FilterConfig>(DEFAULT_FILTERS)
   const [sortKey, setSortKey] = useState('market_value')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')

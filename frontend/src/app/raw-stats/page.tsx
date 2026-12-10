@@ -41,7 +41,7 @@ function RawStatsInner() {
   const searchParams = useSearchParams()
   const currentLeague = searchParams.get('league') || 'Bundesliga'
 
-  const { players, loading, error: loadError } = useLeaguePlayers<PlayerWithStats[]>(currentLeague)
+  const { players, loading, error: loadError } = useLeaguePlayers<PlayerWithStats>(currentLeague)
   const [sortKey, setSortKey] = useState('expected_goals')
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc')
   const [per90Mode, setPer90Mode] = useState(false)

@@ -30,7 +30,7 @@ function KickbaseScoutInner() {
   const searchParams = useSearchParams()
   const currentLeague = searchParams.get('league') || 'Bundesliga'
 
-  const { players, loading, error: loadError } = useLeaguePlayers<PlayerStats[]>(currentLeague)
+  const { players, loading, error: loadError } = useLeaguePlayers<PlayerStats>(currentLeague)
   const [view, setView] = useState<ViewMode>('ranking')
   const [posFilter, setPosFilter] = useState('ALL')
   const [minMinutes, setMinMinutes] = useState(450)
