@@ -25,7 +25,7 @@ async function get(path) {
   return json.data
 }
 function countryName(league) {
-  return typeof league.country === 'string' ? league.country : league.country?.name ?? league.country?.code ?? league.country_name ?? ''
+  return typeof league.country === 'string' ? league.country : league.country?.name ?? league.country?.code ?? league.country_name ?? league.countryName ?? league.country_code ?? league.countryCode ?? league.category?.name ?? league.category ?? ''
 }
 function coverage(players) {
   const fields = new Map()
@@ -48,8 +48,17 @@ async function main() {
   if (!key) throw new Error('PITCHAPI_API_KEY is missing')
   const leagues = rows(await get('/v1/leagues'), ['leagues','items'])
   const candidates = leagues.filter(l => l.name === 'Bundesliga')
-  const league = candidates.find(l => /germany|deutschland|^de$|^ger$/i.test(countryName(l)))
-  log('catalogue', {count: leagues.length, bundesligaCandidates: candidates.map(l=>({id:l.id,name:l.name,country:countryName(l)}))})
+  let league = candidates.find(l => /germany|deutschland|^de$|^ger$/i.test(String(countryName(l))))
+  log('catalogue', {count: leagues.length, bundesligaCandidates: candidates.map(l=>({id:l.id,name:l.name,country:countryName(l), keys:Object.keys(l), labels:Object.fromEntries(Object.entries(l).filter(([k,v])=>typeof v==='string' && /country|region|category|slug/i.test(k)))}))})
+  if (!league) {
+    for (const candidate of candidates) {
+      if (!/^l_[A-Za-z0-9_-]+$/.test(candidate.id)) continue
+      const raw = await get('/v1/leagues/' + candidate.id)
+      const detail = raw.league ?? raw
+      log('league-detail', {id:candidate.id, keys:Object.keys(detail), labels:Object.fromEntries(Object.entries(detail).filter(([k,v])=>typeof v==='string' && /country|region|category|slug|name/i.test(k)))})
+      if (/germany|deutschland|^de$|^ger$/i.test(String(countryName(detail)))) { league = candidate; break }
+    }
+  }
   if (!league || typeof league.id !== 'string' || !/^l_[A-Za-z0-9_-]+$/.test(league.id)) throw new Error('German Bundesliga not resolved')
   const matches = rows(await get('/v1/leagues/' + league.id + '/matches?season=' + encodeURIComponent(season) + '&status=played'), ['matches','items'])
   log('season', {season, matches:matches.length})
