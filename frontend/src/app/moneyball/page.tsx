@@ -1,8 +1,9 @@
 'use client'
-import { useEffect, useState, useMemo, Suspense } from 'react'
+import { useState, useMemo, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { supabase, PlayerWithStats } from '@/lib/supabase'
-import { per90, formatValue, formatMillions } from '@/lib/metrics'
+import { useLeaguePlayers } from '@/lib/use-league-players'
+import { PlayerWithStats } from '../../lib/supabase'
+import { per90, formatValue, formatMillions } from '../../lib/metrics'
 
 type FilterConfig = {
   minAge: string; maxAge: string
@@ -36,27 +37,11 @@ function MoneyballInner() {
   const searchParams = useSearchParams()
   const currentLeague = searchParams.get('league') || 'Bundesliga'
 
-  const [players, setPlayers] = useState<PlayerWithStats[]>([])
-  const [loading, setLoading] = useState(true)
+  const { players, loading, error: loadError } = useLeaguePlayers<PlayerWithStats[]>(currentLeague)
   const [filters, setFilters] = useState<FilterConfig>(DEFAULT_FILTERS)
   const [sortKey, setSortKey] = useState('market_value')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
 
-  useEffect(() => {
-    setPlayers([])
-    setLoading(true)
-    async function load() {
-      const { data } = await supabase
-        .from('players')
-        .select('*, player_stats(*)')
-        .eq('league', currentLeague)
-      if (data) {
-        setPlayers(data.map((p: any) => ({ ...p, ...(p.player_stats?.[0] ?? {}) })))
-      }
-      setLoading(false)
-    }
-    load()
-  }, [currentLeague])
 
   const setFilter = (key: keyof FilterConfig, val: string) =>
     setFilters(f => ({ ...f, [key]: val }))
@@ -84,6 +69,7 @@ function MoneyballInner() {
       })
   }, [players, filters, sortKey, sortDir])
 
+  if (loadError) return <p role="alert" className="p-6 text-red-400">{loadError}</p>
   if (loading) return <LoadingState />
 
   const activeFilters = Object.entries(filters).filter(([k, v]) => v && v !== 'Alle' && k !== 'minMinutes').length

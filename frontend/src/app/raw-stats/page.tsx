@@ -1,8 +1,9 @@
 'use client'
-import { useEffect, useState, useMemo, Suspense } from 'react'
+import { useState, useMemo, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { supabase, PlayerWithStats } from '@/lib/supabase'
-import { per90, formatValue, formatMillions } from '@/lib/metrics'
+import { useLeaguePlayers } from '@/lib/use-league-players'
+import { PlayerWithStats } from '../../lib/supabase'
+import { per90, formatValue, formatMillions } from '../../lib/metrics'
 
 const STAT_COLUMNS = [
   { key: 'goals',                    label: 'Tore',        group: 'Offensiv' },
@@ -40,8 +41,7 @@ function RawStatsInner() {
   const searchParams = useSearchParams()
   const currentLeague = searchParams.get('league') || 'Bundesliga'
 
-  const [players, setPlayers] = useState<PlayerWithStats[]>([])
-  const [loading, setLoading] = useState(true)
+  const { players, loading, error: loadError } = useLeaguePlayers<PlayerWithStats[]>(currentLeague)
   const [sortKey, setSortKey] = useState('expected_goals')
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc')
   const [per90Mode, setPer90Mode] = useState(false)
@@ -50,25 +50,6 @@ function RawStatsInner() {
   const [minMin, setMinMin] = useState(270)
   const [search, setSearch] = useState('')
 
-  useEffect(() => {
-    setPlayers([])
-    setLoading(true)
-    async function load() {
-      const { data } = await supabase
-        .from('players')
-        .select('*, player_stats(*)')
-        .eq('league', currentLeague)
-      if (data) {
-        const flat = data.map((p: any) => ({
-          ...p,
-          ...(p.player_stats?.[0] ?? {}),
-        }))
-        setPlayers(flat)
-      }
-      setLoading(false)
-    }
-    load()
-  }, [currentLeague])
 
   const visibleCols = useMemo(() =>
     STAT_COLUMNS.filter(c => group === 'Alle' || c.group === group),
@@ -103,6 +84,7 @@ function RawStatsInner() {
     else { setSortKey(key); setSortDir('desc') }
   }
 
+  if (loadError) return <p role="alert" className="p-6 text-red-400">{loadError}</p>
   if (loading) return <LoadingState />
 
   return (

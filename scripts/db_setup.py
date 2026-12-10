@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS players (
     age             INTEGER,
     height          NUMERIC,
     market_value    NUMERIC,
+    contract_until  DATE,
     updated_at      TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -111,6 +112,8 @@ CREATE TABLE IF NOT EXISTS player_stats (
     updated_at                  TIMESTAMPTZ DEFAULT NOW(),
     UNIQUE(sofascore_id, season)
 );
+
+ALTER TABLE players ADD COLUMN IF NOT EXISTS contract_until DATE;
 
 CREATE INDEX IF NOT EXISTS idx_players_league   ON players(league);
 CREATE INDEX IF NOT EXISTS idx_players_position ON players(position);

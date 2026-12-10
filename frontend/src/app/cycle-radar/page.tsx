@@ -4,7 +4,8 @@ import {
   Chart, LineController, LinearScale, CategoryScale,
   PointElement, LineElement, Tooltip,
 } from 'chart.js'
-import { supabase } from '@/lib/supabase'
+import { fetchLeaguePlayers } from '@/lib/use-league-players'
+import { getDepartureYear } from '@/lib/cycle-projection'
 
 Chart.register(LineController, LinearScale, CategoryScale, PointElement, LineElement, Tooltip)
 
@@ -114,28 +115,14 @@ export default function CycleRadar() {
   const [departures, setDepartures] = useState<Record<string, Record<number, number>>>({})
   const [leagueAvg, setLeagueAvg] = useState(6.8)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
+    const controller = new AbortController()
     async function load() {
-      const { data } = await supabase
-        .from('players')
-        .select('sofascore_id, name, team, age, position, contract_until, player_stats(rating, minutes_played, matches_started)')
-        .eq('league', 'Bundesliga')
-
-      if (!data) { setLoading(false); return }
-
-      const flat: (PlayerData & { team: string })[] = data.map((p: any) => ({
-        sofascore_id: p.sofascore_id,
-        name: p.name,
-        team: p.team,
-        age: p.age ?? null,
-        position: p.position ?? null,
-        rating: p.player_stats?.[0]?.rating ?? null,
-        minutes_played: p.player_stats?.[0]?.minutes_played ?? null,
-        matches_started: p.player_stats?.[0]?.matches_started ?? null,
-        contract_until: p.contract_until ?? null,
-      }))
-
+      try {
+      const flat = await fetchLeaguePlayers<PlayerData & { team: string }>('Bundesliga', controller.signal)
+      if (controller.signal.aborted) return
       const teamMap = new Map<string, (PlayerData & { team: string })[]>()
       flat.forEach(p => {
         if (!teamMap.has(p.team)) teamMap.set(p.team, [])
@@ -184,19 +171,11 @@ export default function CycleRadar() {
       }).sort((a, b) => a.tablePos - b.tablePos)
 
       // Auto-Abgänge aus Vertragsdaten vorbelegen
-      const today = new Date()
       const autoDeps: Record<string, Record<number, number>> = {}
       finalClubs.forEach(club => {
         const clubDeps: Record<number, number> = {}
         club.players.forEach(p => {
-          if (!p.contract_until) return
-          const expiry = new Date(p.contract_until)
-          if (expiry <= today) return
-          let depYear: number | undefined
-          if (expiry < new Date('2027-07-01'))      depYear = 2  // Sommer 2026
-          else if (expiry < new Date('2028-07-01')) depYear = 3  // Sommer 2027
-          else if (expiry < new Date('2029-07-01')) depYear = 4  // Sommer 2028
-          // 2029+: aktiv durch gesamtes 4-Jahres-Fenster
+          const depYear = getDepartureYear(p.contract_until, 2025)
           if (depYear !== undefined) clubDeps[p.sofascore_id] = depYear
         })
         if (Object.keys(clubDeps).length > 0) autoDeps[club.name] = clubDeps
@@ -205,9 +184,14 @@ export default function CycleRadar() {
 
       setClubs(finalClubs)
       setSelected(finalClubs[0]?.name ?? null)
-      setLoading(false)
+      } catch {
+        if (!controller.signal.aborted) setLoadError('Kaderdaten konnten nicht geladen werden.')
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
+      }
     }
     load()
+    return () => controller.abort()
   }, [])
 
   useEffect(() => {
@@ -299,6 +283,7 @@ export default function CycleRadar() {
     })
   }
 
+  if (loadError) return <p role="alert" className="p-6 text-red-400">{loadError}</p>
   if (loading) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '60vh', flexDirection: 'column', gap: '16px' }}>
       <div style={{ width: '32px', height: '32px', border: '2px solid rgba(0,255,135,0.2)', borderTopColor: 'var(--accent-green)', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
@@ -434,8 +419,8 @@ export default function CycleRadar() {
                       {(() => {
                         if (!p.contract_until) return null
                         const expiry = new Date(p.contract_until)
-                        if (expiry <= new Date()) return null
-                        const yr = expiry.getFullYear()
+                        if (!Number.isFinite(expiry.getTime())) return null
+                        const yr = expiry.getUTCFullYear()
                         const label = `'${String(yr).slice(2)}`
                         const color = yr <= 2026 ? '#ef4444' : yr <= 2027 ? '#f59e0b' : yr <= 2028 ? '#84cc16' : '#22c55e'
                         return (
