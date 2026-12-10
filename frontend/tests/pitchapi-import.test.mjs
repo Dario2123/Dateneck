@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {resolveLeagues,fixture,joinPlayers,seasonSummaries,basicMetrics} from '../scripts/pitchapi-import.mjs'
+import {resolveLeagues,fixture,joinPlayers,seasonSummaries,basicMetrics,Client} from '../scripts/pitchapi-import.mjs'
 const league={id:'l_1Isor4',name:'Bundesliga',country_code:'GER'}
 const m=fixture({id:'m_ABC123',home_team:{id:'t_ABC123',name:'Home'},away_team:{id:'t_DEF123',name:'Away'},time_utc:'2026-09-01T12:00:00Z',score_home:1,score_away:0,league:{id:league.id}},league,'2026/2027')
 const target=[{name:'Bundesliga',country:'GER',aliases:['Bundesliga']}]
@@ -21,3 +21,19 @@ test('real lineup format uses player_id and subs',()=>{const p=joinPlayers(m,bas
 test('wrong lineup team rejected',()=>assert.throws(()=>joinPlayers(m,basic,advanced,{match_id:m.id,home_team:{id:m.away}})))
 test('array player payload and match wrapper both accepted',()=>assert.equal(joinPlayers(m,basic.players,advanced,null).length,1))
 test('wrong advanced match rejected',()=>assert.throws(()=>joinPlayers(m,basic,{...advanced,match_id:'m_DEF123'},null)))
+
+test('real basic group dictionary, empty bench group and typed totals',()=>{const p=basicMetrics({stats:[{key:'top_stats',title:'Top stats',stats:{minutes_played:{type:'integer',value:90},accurate_passes:{type:'fractionWithPercentage',value:10,total:12}}},{key:'attack',stats:{}}]});assert.equal(p.minutes_played,90);assert.equal(p.accurate_passes__total,12)})
+test('unknown scalar field does not silently become zero',()=>assert.throws(()=>basicMetrics({stats:[{key:'top_stats',stats:{goals:0}}]})))
+test('persisted successful requests are reused across process instances',async()=>{
+ const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path')
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'pitch-cache-'))
+ let calls=0
+ try{
+  const c=new Client(dir,{key:'test-not-live',fetchImpl:async()=>{calls++;return new Response(JSON.stringify({data:{players:[]}}),{status:200,headers:{'x-quota-remaining':'14999'}})}})
+  await c.get('/v1/matches/m_ABC123/players')
+  await c.get('/v1/matches/m_ABC123/players')
+  const resumed=new Client(dir,{key:null,fetchImpl:async()=>{throw Error('network must not be used')}})
+  assert.equal((await resumed.get('/v1/matches/m_ABC123/players')).status,'ok')
+  assert.equal(calls,1)
+ }finally{await fs.rm(dir,{recursive:true,force:true})}
+})

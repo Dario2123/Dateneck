@@ -71,12 +71,21 @@ function lineups(data,match){
   return map
 }
 export function basicMetrics(p){
-  const out={}
+  const out=Object.create(null)
   if(!p)return out
   if(!Array.isArray(p.stats))throw Error('Basic stats groups must be an array')
   for(const group of p.stats){
-    const items=Array.isArray(group)?group:(group.stats??group.items??group.values??group.statistics)
-    if(!Array.isArray(items)) throw Error('Unknown basic group shape: '+Object.keys(group).join(','))
+    const raw=Array.isArray(group)?group:(group.stats??group.items??group.values??group.statistics)
+    let items
+    if(Array.isArray(raw))items=raw
+    else if(raw&&typeof raw==='object'){
+      items=Object.entries(raw).map(([key,v])=>{
+        if(v===null)return {key,type:'missing'}
+        if(typeof v!=='object'||Array.isArray(v))throw Error('Untyped stat '+key+' in group '+group.key)
+        if(v.key&&v.key!==key)throw Error('Conflicting stat identity '+key+' / '+v.key)
+        return {...v,key}
+      })
+    }else throw Error('Unknown basic group shape: '+Object.keys(group).join(','))
     for(const s of items){
       if(typeof s.key!=='string'||!['integer','double','fractionWithPercentage','distanceWithPercentage','distance','speed','fantasyPoints'].includes(s.type))continue
       if(finite(s.value)){
@@ -136,8 +145,8 @@ async function atomic(file,data){
   await fs.writeFile(tmp,data);await fs.rename(tmp,file)
 }
 async function readJson(file){return JSON.parse(await fs.readFile(file,'utf8'))}
-class Client {
-  constructor(dir){this.dir=dir;this.calls=0;this.next=0;this.remaining=null;this.key=process.env.PITCHAPI_API_KEY}
+export class Client {
+  constructor(dir,{key=process.env.PITCHAPI_API_KEY,fetchImpl=fetch}={}){this.dir=dir;this.calls=0;this.next=0;this.remaining=null;this.key=key;this.fetchImpl=fetchImpl}
   file(route){return path.join(this.dir,'responses',hash(route)+'.json.gz')}
   async cached(route){
     try{
@@ -155,7 +164,7 @@ class Client {
       this.calls++
       let r,j
       try{
-        r=await fetch(BASE+route,{headers:{'X-API-KEY':this.key,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(20000)})
+        r=await this.fetchImpl(BASE+route,{headers:{'X-API-KEY':this.key,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(20000)})
         const h=r.headers.get('x-quota-remaining');if(h!==null&&Number.isFinite(Number(h)))this.remaining=Number(h)
         j=await r.json()
       }catch(e){if(attempt===4)throw Error('Network/JSON failure '+route);await sleep(1000*2**attempt);continue}
@@ -211,14 +220,14 @@ async function preflight(c,plan){
     // Cache all four endpoint responses before validating any join.
     for(const e of plan.endpoints)await c.get(matchRoute(m,e))
     const b0=(await c.cached(matchRoute(m,'players'))).data
-    const first=b0?rows(b0,'players')[0]:null
-    console.log('BASIC_SCHEMA',JSON.stringify({match:m.id,playerKeys:Object.keys(first?.player??{}),groups:(first?.stats??[]).map(g=>({keys:Object.keys(g),firstStat:Object.keys((g.stats??g.items??g.values??g.statistics??g)[0]??{})}))}))
+    const first=b0?rows(b0,'players').find(p=>p.stats?.some(g=>Object.keys(g.stats??g.items??g.values??g.statistics??{}).length))??rows(b0,'players')[0]:null
+    console.log('BASIC_SCHEMA',JSON.stringify({match:m.id,playerKeys:Object.keys(first?.player??{}),groups:(first?.stats??[]).map(g=>({keys:Object.keys(g),firstStat:Object.keys(Object.values(g.stats??g.items??g.values??g.statistics??g)[0]??{}),statKeys:Object.keys(g.stats??{}).slice(0,8)}))}))
     const {players,parts}=await inspectMatch(c,m,plan.endpoints,false)
     for(const e of plan.endpoints)sampleBytes+=(await fs.stat(c.file(matchRoute(m,e)))).size
     const b=parts.players?rows(parts.players,'players'):[],a=parts['advanced/players']?rows(parts['advanced/players'],'players'):[]
     const observed=players.filter(p=>p.minutes>0)
-    if(!observed.length||!a.length||!b.length)throw Error('Sample has no usable stats '+m.id)
-    console.log('SAMPLE',JSON.stringify({match:m.id,league:m.leagueId,basic:b.length,advanced:a.length,joined:players.length,appeared:observed.length,unknownMinutes:players.filter(p=>p.minutes===null).length,knownStarts:observed.filter(p=>p.started!==null).length,basicGroupKeys:Object.keys(b[0]?.stats?.[0]??{}),basicStatKeys:Object.keys(observed.find(p=>p.has_basic)?.basic??{}).slice(0,25),advancedMetrics:[...new Set(players.flatMap(p=>Object.keys(p.advanced)))],teamAdvancedKeys:Object.keys(parts.advanced??{}),lineupKeys:Object.keys(parts.lineups??{})}))
+    if(!observed.length||!a.length||!b.length||!observed.some(p=>Object.keys(p.basic).length>0))throw Error('Sample has no usable stats '+m.id)
+    console.log('SAMPLE',JSON.stringify({match:m.id,league:m.leagueId,basic:b.length,advanced:a.length,joined:players.length,appeared:observed.length,unknownMinutes:players.filter(p=>p.minutes===null).length,knownStarts:observed.filter(p=>p.started!==null).length,basicGroupKeys:Object.keys(b[0]?.stats?.[0]??{}),basicStatKeys:[...new Set(observed.flatMap(p=>Object.keys(p.basic)))].slice(0,40),advancedMetrics:[...new Set(players.flatMap(p=>Object.keys(p.advanced)))],teamAdvancedKeys:Object.keys(parts.advanced??{}),lineupKeys:Object.keys(parts.lineups??{})}))
   }
   await atomic(path.join(c.dir,'preflight.json'),JSON.stringify({manifestHash:hash(JSON.stringify(plan)),samples:selected.map(m=>m.id),sampleCompressedBytes:sampleBytes,at:new Date().toISOString()}))
   console.log('PREFLIGHT_OK',JSON.stringify({calls:c.calls,quotaRemaining:c.remaining,compressedSampleBytes:sampleBytes,projectedCompressedBytes:Math.ceil(sampleBytes/selected.length*plan.matches.length)}))
