@@ -26,6 +26,7 @@ export function resolveLeagues(catalogue, targets=config.leagues) {
     const candidates=catalogue.filter(x=>x.country_code===t.country&&t.aliases.some(a=>norm(a)===norm(x.name)))
     if(candidates.length!==1) throw Error('Ambiguous or missing league: '+t.name+' ('+t.country+'), candidates='+JSON.stringify(catalogue.filter(x=>x.country_code===t.country).map(x=>({id:x.id,name:x.name}))))
     const l=candidates[0], leagueId=id(l.id,'l')
+    if(t.expectedId&&t.expectedId!==leagueId)throw Error('League ID changed: '+t.name+' '+leagueId)
     if(seen.has(leagueId)) throw Error('Duplicate league mapping: '+leagueId)
     seen.add(leagueId)
     return {name:t.name,country:t.country,id:leagueId,providerName:l.name,seasons:l.seasons}

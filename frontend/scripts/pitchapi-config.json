@@ -9,28 +9,36 @@
       "country": "GER",
       "aliases": [
         "Bundesliga"
-      ]
+      ],
+      "expectedId": "l_1Isor4",
+      "verifiedPlayedMatches": 108
     },
     {
       "name": "2. Bundesliga",
       "country": "GER",
       "aliases": [
         "2. Bundesliga"
-      ]
+      ],
+      "expectedId": "l_3hvsne",
+      "verifiedPlayedMatches": 117
     },
     {
       "name": "Premier League",
       "country": "ENG",
       "aliases": [
         "Premier League"
-      ]
+      ],
+      "expectedId": "l_4WFCIZ",
+      "verifiedPlayedMatches": 140
     },
     {
       "name": "Championship",
       "country": "ENG",
       "aliases": [
         "Championship"
-      ]
+      ],
+      "expectedId": "l_4DWyTT",
+      "verifiedPlayedMatches": 240
     },
     {
       "name": "La Liga",
@@ -38,28 +46,36 @@
       "aliases": [
         "LaLiga",
         "La Liga"
-      ]
+      ],
+      "expectedId": "l_0ErfuF",
+      "verifiedPlayedMatches": 152
     },
     {
       "name": "Serie A",
       "country": "ITA",
       "aliases": [
         "Serie A"
-      ]
+      ],
+      "expectedId": "l_0ALvwF",
+      "verifiedPlayedMatches": 140
     },
     {
       "name": "Ligue 1",
       "country": "FRA",
       "aliases": [
         "Ligue 1"
-      ]
+      ],
+      "expectedId": "l_3FJFUl",
+      "verifiedPlayedMatches": 117
     },
     {
       "name": "Eredivisie",
       "country": "NED",
       "aliases": [
         "Eredivisie"
-      ]
+      ],
+      "expectedId": "l_4H43wr",
+      "verifiedPlayedMatches": 134
     },
     {
       "name": "Primeira Liga",
@@ -68,7 +84,9 @@
         "Primeira Liga",
         "Liga Portugal",
         "Liga Portugal Betclic"
-      ]
+      ],
+      "expectedId": "l_4QexZg",
+      "verifiedPlayedMatches": 108
     },
     {
       "name": "Super Lig",
@@ -77,7 +95,9 @@
         "Super Lig",
         "Süper Lig",
         "Trendyol Süper Lig"
-      ]
+      ],
+      "expectedId": "l_0S1uaf",
+      "verifiedPlayedMatches": 126
     }
   ],
   "endpoints": [
@@ -85,5 +105,6 @@
     "advanced/players",
     "advanced",
     "lineups"
-  ]
+  ],
+  "verifiedAt": "2026-12-10"
 }
