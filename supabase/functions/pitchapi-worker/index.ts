@@ -115,41 +115,7 @@ Deno.serve(async(req)=>{
   if(!key)return reply(200,{storageReady:true,keyConfigured:false})
   ;[run]=await sql`update pitchapi.cloud_run set lease_token=gen_random_uuid(),lease_until=now()+interval '140 seconds',last_tick=now() where season=${config.season} and phase in ('planning','testing','running') and (lease_until is null or lease_until<now()) returning *`
   if(!run)return reply(200,{storageReady:true,keyConfigured:true,active:false})
-  const [usage]=await sql`select pg_database_size(current_database())::bigint as db_bytes, coalesce(sum(case when metadata->>'size' ~ '^[0-9]+
-  if(run.phase==='planning')await sql`insert into pitchapi.cloud_jobs(run_id,route) values(${run.id},'/v1/leagues') on conflict do nothing`
-  let completed=0
-  for(let i=0;i<12&&Date.now()<deadline;i++){
-   const [j]=await sql`select j.* from pitchapi.cloud_jobs j left join pitchapi.cloud_fixtures f on f.run_id=j.run_id and f.match_id=j.match_id where j.run_id=${run.id} and j.state='pending' and j.not_before<=now() and ((${run.phase}='planning' and j.match_id is null) or (${run.phase}='testing' and f.sample and f.state='pending') or (${run.phase}='running' and f.state='pending')) order by j.match_id nulls first,j.route limit 1`
-   if(!j)break
-   try{await getJob(sql,admin,run,j,key);completed++}
-   catch(e){const err=safe(e);if(err==='QUOTA_STOP'||err==='AUTH_STOP'){await sql`update pitchapi.cloud_run set phase='blocked',last_error=${err} where id=${run.id}`;return reply(200,{blocked:err})}
-    await sql`update pitchapi.cloud_jobs set attempts=attempts+1,state=case when attempts>=3 then 'failed' else 'pending' end,not_before=now()+interval '60 seconds'*(attempts+1),error=${err} where run_id=${run.id} and route=${j.route}`
-   }
-  }
-  if(run.phase==='planning'){
-   const [s]=await sql`select count(*)::int n,count(*) filter(where state='done')::int done,count(*) filter(where state in ('failed','unavailable'))::int bad from pitchapi.cloud_jobs where run_id=${run.id} and match_id is null`
-   if(s.bad)await sql`update pitchapi.cloud_run set phase='blocked',last_error='Catalogue job failed' where id=${run.id}`
-   else if(s.n===11&&s.done===11){
-    const [n]=await sql`select count(*)::int n from pitchapi.cloud_fixtures where run_id=${run.id}`
-    if(n.n*4+11>12500)throw Error('Plan exceeds safe daily budget')
-    await sql.begin(async(tx:any)=>{
-     for(const l of config.leagues.slice(0,2))await tx`update pitchapi.cloud_fixtures set sample=true where run_id=${run.id} and match_id=(select match_id from pitchapi.cloud_fixtures where run_id=${run.id} and fixture->>'leagueId'=${l.expectedId} order by fixture->'raw'->>'time_utc' limit 1)`
-     await tx`update pitchapi.cloud_run set phase='testing',last_error=null where id=${run.id}`
-    })
-   }
-  }else{
-   await sql`update pitchapi.cloud_fixtures f set state='blocked',error='Endpoint unavailable or failed' where f.run_id=${run.id} and f.state='pending' and (${run.phase}='running' or f.sample) and exists(select 1 from pitchapi.cloud_jobs j where j.run_id=f.run_id and j.match_id=f.match_id and j.state in ('failed','unavailable'))`
-   const fs=await sql`select f.* from pitchapi.cloud_fixtures f where f.run_id=${run.id} and f.state='pending' and (${run.phase}='running' or f.sample) and 4=(select count(*) from pitchapi.cloud_jobs j where j.run_id=f.run_id and j.match_id=f.match_id and j.state='done') order by f.match_id limit 3`
-   for(const f of fs){if(Date.now()>deadline)break;try{await normalize(sql,admin,run,f)}catch(e){await sql`update pitchapi.cloud_fixtures set state='blocked',error=${safe(e)} where run_id=${run.id} and match_id=${f.match_id}`}}
-   const [s]=await sql`select count(*)::int n,count(*) filter(where state='done')::int done,count(*) filter(where state='blocked')::int bad from pitchapi.cloud_fixtures where run_id=${run.id} and (${run.phase}='running' or sample)`
-   if(s.bad)await sql`update pitchapi.cloud_run set phase='blocked',last_error='Review blocked fixture(s)' where id=${run.id}`
-   else if(s.n>0&&s.n===s.done)await sql`update pitchapi.cloud_run set phase=${run.phase==='testing'?'ready':'complete'},test_completed_at=case when ${run.phase}='testing' then now() else test_completed_at end,last_error=null where id=${run.id}`
-  }
-  return reply(200,{phase:run.phase,completed})
- }catch(e){const err=safe(e);if(sql&&run)try{await sql`update pitchapi.cloud_run set phase='blocked',last_error=${err} where id=${run.id}`}catch{};console.error('Worker failure',err);return reply(500,{error:'Worker failed'})}
- finally{if(sql&&run)try{await sql`update pitchapi.cloud_run set lease_until=null,lease_token=null where id=${run.id} and lease_token=${run.lease_token}`}catch{};if(sql)await sql.end({timeout:1})}
-})
- then (metadata->>'size')::bigint else 0 end),0)::bigint as storage_bytes from storage.objects`
+  const [usage]=await sql`select pg_database_size(current_database())::bigint as db_bytes, coalesce(sum(case when metadata->>'size' ~ '^[0-9]+$' then (metadata->>'size')::bigint else 0 end),0)::bigint as storage_bytes from storage.objects`
   if(Number(usage.db_bytes)>=400*1024*1024||Number(usage.storage_bytes)>=800*1024*1024){
    await sql`update pitchapi.cloud_run set phase='blocked',last_error='STORAGE_BUDGET_STOP' where id=${run.id}`
    return reply(200,{blocked:'STORAGE_BUDGET_STOP'})
