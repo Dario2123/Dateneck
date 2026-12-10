@@ -7,3 +7,8 @@ frontend/.next
 **/.pitchapi-cache/
 .env
 *.env.local
+
+env.txt
+*.env
+.env.*
+!.env.example

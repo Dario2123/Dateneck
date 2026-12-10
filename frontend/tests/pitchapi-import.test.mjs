@@ -16,3 +16,8 @@ test('missing advanced metric is not zero; per90 observed minutes',()=>{const p=
 test('bench excluded from season aggregates',()=>{const p=joinPlayers(m,basic,advanced,null)[0];assert.equal(seasonSummaries([{...p,minutes:0}]).length,0)})
 test('confirmed starter mapped by provider ID',()=>{const p=joinPlayers(m,basic,advanced,{home:{confirmed:true,starters:[{player}],bench:[]},away:{confirmed:false}})[0];assert.equal(p.started,true)})
 test('unknown group shape rejected',()=>assert.throws(()=>basicMetrics({stats:[{unknown:[]}]})))
+
+test('real lineup format uses player_id and subs',()=>{const p=joinPlayers(m,basic,advanced,{match_id:m.id,home_team:{id:m.home},away_team:{id:m.away},home:{confirmed:true,starters:[],subs:[{player_id:player.id,position_id:2}]},away:{confirmed:false}})[0];assert.equal(p.started,false);assert.equal(p.lineup_position_id,2)})
+test('wrong lineup team rejected',()=>assert.throws(()=>joinPlayers(m,basic,advanced,{match_id:m.id,home_team:{id:m.away}})))
+test('array player payload and match wrapper both accepted',()=>assert.equal(joinPlayers(m,basic.players,advanced,null).length,1))
+test('wrong advanced match rejected',()=>assert.throws(()=>joinPlayers(m,basic,{...advanced,match_id:'m_DEF123'},null)))

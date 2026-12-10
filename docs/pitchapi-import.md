@@ -16,3 +16,7 @@ The export is staging only, not a production database migration. Raw responses c
 Before database load: measure compressed and projected PostgreSQL size, compare with free quota and current DB; select compact typed columns, preserve raw locally. Design FK/unique keys and RLS (public read only if intended), staging validation, season publication gate. No production table or data changes from this script.
 
 Docs: https://pitchapi.dev/docs ; https://pitchapi.dev/docs/leagues ; https://pitchapi.dev/docs/teams-players ; https://pitchapi.dev/docs/player-stats ; https://pitchapi.dev/docs/metrics ; https://pitchapi.dev/docs/lineups
+
+## Verified schema and budget (2026-12-10)
+
+All ten league IDs are pinned in pitchapi-config.json and rechecked against the provider catalogue. Initial plan: 1,382 fixtures; 5,528 match requests plus 11 catalogue/schedule requests. Lineups use `player_id` and `subs`; player basic response is an array, advanced response is wrapped in `players` with `match_id`. Use `npm run pitchapi:run -- --confirm` for a single invocation that plans, validates samples, fetches and reports. All successful responses are immediately cached; sample matches are reused. Validation failures are quarantined in the report without re-fetching successfully cached endpoints. Review raw/derived coverage before upload. Team advanced and lineup exports are also available. Actual PostgreSQL size is not inferred from gzip size.

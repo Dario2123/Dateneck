@@ -41,6 +41,7 @@ export function fixture(m,league,season) {
   return {id:matchId,leagueId:league.id,season,home,away,raw:m}
 }
 export function playerIndex(data,match) {
+  if(data?.match_id&&data.match_id!==match.id)throw Error('Wrong match in player response '+match.id)
   const index=new Map()
   for(const p of rows(data,'players')){
     const playerId=id(p.player?.id,'p'), teamId=id(p.team_id,'t')
@@ -53,16 +54,17 @@ export function playerIndex(data,match) {
 function lineups(data,match){
   const map=new Map()
   if(!data) return map
+  if(data.match_id&&data.match_id!==match.id||data.home_team?.id&&data.home_team.id!==match.home||data.away_team?.id&&data.away_team.id!==match.away)throw Error('Lineup identity conflict '+match.id)
   for(const [side,teamId] of [['home',match.home],['away',match.away]]){
     const sheet=data[side]
     if(!sheet||sheet.confirmed!==true) continue
     for(const [group,started] of [['starters',true],['substitutes',false]]){
-      const arr=sheet[group]??(group==='substitutes'?sheet.bench:undefined)
+      const arr=sheet[group]??(group==='substitutes'?(sheet.subs??sheet.bench):undefined)
       if(!Array.isArray(arr)) {if(started)throw Error('Confirmed XI missing: '+match.id);continue}
       for(const row of arr){
-        const pid=id(row.player?.id??row.id,'p')
+        const pid=id(row.player_id??row.player?.id??row.id,'p')
         if(map.has(pid)) throw Error('Duplicate lineup ID: '+match.id+' '+pid)
-        map.set(pid,{teamId,started})
+        map.set(pid,{teamId,started,position_id:row.position_id??null,shirt_number:row.shirt_number??null})
       }
     }
   }
@@ -73,7 +75,7 @@ export function basicMetrics(p){
   if(!p)return out
   if(!Array.isArray(p.stats))throw Error('Basic stats groups must be an array')
   for(const group of p.stats){
-    const items=group.stats??group.items??group.values??group.statistics
+    const items=Array.isArray(group)?group:(group.stats??group.items??group.values??group.statistics)
     if(!Array.isArray(items)) throw Error('Unknown basic group shape: '+Object.keys(group).join(','))
     for(const s of items){
       if(typeof s.key!=='string'||!['integer','double','fractionWithPercentage','distanceWithPercentage','distance','speed','fantasyPoints'].includes(s.type))continue
@@ -90,6 +92,7 @@ export const ADDITIVE=[
  'actions','passing.passes','passing.progressive_passes','passing.progressive_pass_distance','passing.passes_into_box','passing.key_passes','passing.assists','passing.through_balls','passing.crosses','passing.switches',
  'carrying.carries','carrying.carry_distance','carrying.progressive_carries','carrying.progressive_carry_distance','carrying.carries_into_box','carrying.carries_into_final_third','carrying.take_ons','carrying.take_ons_won','carrying.dispossessed','carrying.miscontrols',
  'creation.sca','creation.gca','creation.second_assists','creation.xag','creation.xg_chain','creation.xg_buildup',
+ 'defending.tackles','defending.interceptions','defending.blocks','defending.clearances','defending.duels_won','defending.aerials','defending.aerials_won',
  'possession_value.xt_total','possession_value.vaep_total','possession_value.vaep_offensive','possession_value.vaep_defensive','possession_value.pv_total','possession_value.pv_offensive','possession_value.pv_defensive'
 ]
 const at=(o,k)=>k.split('.').reduce((v,p)=>v?.[p],o)
@@ -100,11 +103,11 @@ export function joinPlayers(match,basic,advanced,xi){
     const bp=b.get(pid),ap=a.get(pid),p=ap??bp,teamId=p.team_id
     if(bp&&ap&&bp.team_id!==ap.team_id||l.has(pid)&&l.get(pid).teamId!==teamId)throw Error('Cross-endpoint team mismatch '+match.id+' / '+pid)
     const stats=basicMetrics(bp)
-    const minutes=finite(ap?.minutes_played)?ap.minutes_played:finite(stats.minutes_played)?stats.minutes_played:finite(stats.minutesPlayed)?stats.minutesPlayed:null
+    const minutes=finite(ap?.minutes_played)?ap.minutes_played:finite(stats.minutes_played)?stats.minutes_played:finite(stats.minutesPlayed)?stats.minutesPlayed:finite(stats.minutes)?stats.minutes:null
     if(minutes!==null&&(minutes<0||minutes>150))throw Error('Invalid minutes '+match.id+' / '+pid)
     // Keep bench/unknown rows in raw cache; exclude from appearance/season aggregation.
     const metrics=Object.fromEntries(ADDITIVE.map(k=>[k,at(ap,k)]).filter(([,v])=>finite(v)))
-    result.push({match_id:match.id,league_id:match.leagueId,season:match.season,team_id:teamId,player_id:pid,player:p.player,minutes,started:l.has(pid)?l.get(pid).started:null,basic:stats,advanced:metrics,has_basic:!!bp,has_advanced:!!ap})
+    result.push({match_id:match.id,league_id:match.leagueId,season:match.season,team_id:teamId,player_id:pid,player:{...bp?.player,...ap?.player},minutes,started:l.has(pid)?l.get(pid).started:null,lineup_position_id:l.get(pid)?.position_id??null,basic:stats,advanced:metrics,has_basic:!!bp,has_advanced:!!ap})
   }
   return result
 }
@@ -193,40 +196,64 @@ async function makePlan(c,season,dir){
 async function inspectMatch(c,m,endpoints,network){
   const parts={}
   for(const e of endpoints){const r=network?await c.get(matchRoute(m,e)):await c.cached(matchRoute(m,e));if(!r)throw Error('Missing cached endpoint '+m.id+' '+e);parts[e]=r.data}
+  if(parts.advanced){
+    const a=parts.advanced, teamIds=rows(a,'teams').map(x=>id(x.team?.id,'t'))
+    if(a.match_id&&a.match_id!==m.id||teamIds.length!==2||!teamIds.includes(m.home)||!teamIds.includes(m.away))throw Error('Team advanced identity conflict '+m.id)
+  }
   const players=joinPlayers(m,parts.players,parts['advanced/players'],parts.lineups)
   return {players,parts}
 }
 async function preflight(c,plan){
   // Two matches only; never launch the large run from CI.
   const selected=[plan.matches[0],plan.matches.find(m=>m.leagueId!==plan.matches[0].leagueId)].filter(Boolean)
+  let sampleBytes=0
   for(const m of selected){
-    const {players,parts}=await inspectMatch(c,m,plan.endpoints,true)
+    // Cache all four endpoint responses before validating any join.
+    for(const e of plan.endpoints)await c.get(matchRoute(m,e))
+    const b0=(await c.cached(matchRoute(m,'players'))).data
+    const first=b0?rows(b0,'players')[0]:null
+    console.log('BASIC_SCHEMA',JSON.stringify({match:m.id,playerKeys:Object.keys(first?.player??{}),groups:(first?.stats??[]).map(g=>({keys:Object.keys(g),firstStat:Object.keys((g.stats??g.items??g.values??g.statistics??g)[0]??{})}))}))
+    const {players,parts}=await inspectMatch(c,m,plan.endpoints,false)
+    for(const e of plan.endpoints)sampleBytes+=(await fs.stat(c.file(matchRoute(m,e)))).size
     const b=parts.players?rows(parts.players,'players'):[],a=parts['advanced/players']?rows(parts['advanced/players'],'players'):[]
     const observed=players.filter(p=>p.minutes>0)
     if(!observed.length||!a.length||!b.length)throw Error('Sample has no usable stats '+m.id)
     console.log('SAMPLE',JSON.stringify({match:m.id,league:m.leagueId,basic:b.length,advanced:a.length,joined:players.length,appeared:observed.length,unknownMinutes:players.filter(p=>p.minutes===null).length,knownStarts:observed.filter(p=>p.started!==null).length,basicGroupKeys:Object.keys(b[0]?.stats?.[0]??{}),basicStatKeys:Object.keys(observed.find(p=>p.has_basic)?.basic??{}).slice(0,25),advancedMetrics:[...new Set(players.flatMap(p=>Object.keys(p.advanced)))],teamAdvancedKeys:Object.keys(parts.advanced??{}),lineupKeys:Object.keys(parts.lineups??{})}))
   }
-  console.log('PREFLIGHT_OK',JSON.stringify({calls:c.calls,quotaRemaining:c.remaining}))
+  await atomic(path.join(c.dir,'preflight.json'),JSON.stringify({manifestHash:hash(JSON.stringify(plan)),samples:selected.map(m=>m.id),sampleCompressedBytes:sampleBytes,at:new Date().toISOString()}))
+  console.log('PREFLIGHT_OK',JSON.stringify({calls:c.calls,quotaRemaining:c.remaining,compressedSampleBytes:sampleBytes,projectedCompressedBytes:Math.ceil(sampleBytes/selected.length*plan.matches.length)}))
 }
 async function fetchAll(c,plan){
   let pending=0
   for(const m of plan.matches)for(const e of plan.endpoints)if(!await c.cached(matchRoute(m,e)))pending++
   if(pending>config.dailyBudget-config.quotaReserve)throw Error('Plan exceeds safe daily budget; narrow scope')
   console.log('FETCH_PLAN',JSON.stringify({matches:plan.matches.length,pending}))
-  let n=0
+  let n=0; const failures=[]
   for(const m of plan.matches){
-    await inspectMatch(c,m,plan.endpoints,true)
-    if(++n%25===0||n===plan.matches.length)console.log('PROGRESS',JSON.stringify({done:n,total:plan.matches.length,calls:c.calls,remaining:c.remaining}))
+    // Separate fetching from normalization. A bad match must not force a second full download.
+    for(const e of plan.endpoints){
+      try{await c.get(matchRoute(m,e))}catch(err){
+        if(/quota|API error (401|403)|KEY missing/i.test(err.message))throw err
+        failures.push({match:m.id,endpoint:e,error:err.message})
+      }
+    }
+    if(++n%25===0||n===plan.matches.length){
+      await atomic(path.join(c.dir,'fetch-errors.json'),JSON.stringify(failures,null,2))
+      console.log('PROGRESS',JSON.stringify({done:n,total:plan.matches.length,calls:c.calls,remaining:c.remaining,failedEndpoints:failures.length}))
+    }
   }
 }
 async function report(c,plan,dir){
-  const playerRows=[],issues=[],teams=new Map(),players=new Map()
+  const playerRows=[],issues=[],teamAdvanced=[],lineupRows=[],teams=new Map(),players=new Map(),coverage=Object.fromEntries(plan.endpoints.map(e=>[e,{available:0,unavailable:0}]))
   let complete=0,unavailable=0
   for(const m of plan.matches){
     teams.set(m.home,m.raw.home_team);teams.set(m.away,m.raw.away_team)
     try{
       const r=await inspectMatch(c,m,plan.endpoints,false);complete++
-      if(!r.parts.players||!r.parts['advanced/players'])unavailable++
+      if(plan.endpoints.some(e=>!r.parts[e]))unavailable++
+      for(const e of plan.endpoints)coverage[e][r.parts[e]?'available':'unavailable']++
+      if(r.parts.advanced)for(const team of rows(r.parts.advanced,'teams'))teamAdvanced.push({match_id:m.id,league_id:m.leagueId,season:m.season,team_id:team.team.id,stats:team})
+      if(r.parts.lineups)lineupRows.push({match_id:m.id,league_id:m.leagueId,season:m.season,lineups:r.parts.lineups})
       for(const p of r.players){playerRows.push(p);players.set(p.player_id,p.player)}
     }catch(e){issues.push({match:m.id,error:e.message})}
   }
@@ -234,7 +261,8 @@ async function report(c,plan,dir){
   const writeRows=(name,rs)=>atomic(path.join(dir,'export',name+'.ndjson.gz'),gzipSync(rs.map(r=>JSON.stringify(r)).join('\n')+'\n'))
   await writeRows('players',[...players.values()]);await writeRows('teams',[...teams.values()]);await writeRows('matches',plan.matches)
   await writeRows('player_match_stats',playerRows);await writeRows('player_season_advanced',summary)
-  const meta={planned:plan.matches.length,complete,unavailable,missingOrInvalid:issues,players:players.size,playerMatchRows:playerRows.length,unknownMinutes:playerRows.filter(p=>p.minutes===null).length,seasonRows:summary.length,readyForReview:complete===plan.matches.length&&issues.length===0&&unavailable===0}
+  await writeRows('team_match_advanced',teamAdvanced);await writeRows('lineups',lineupRows)
+  const meta={planned:plan.matches.length,complete,unavailable,coverage,missingOrInvalid:issues,players:players.size,playerMatchRows:playerRows.length,unknownMinutes:playerRows.filter(p=>p.minutes===null).length,seasonRows:summary.length,readyForReview:complete===plan.matches.length&&issues.length===0&&unavailable===0}
   await atomic(path.join(dir,'export','report.json'),JSON.stringify(meta,null,2))
   console.log('REPORT',JSON.stringify({...meta,missingOrInvalid:issues.length}))
   if(!meta.readyForReview)process.exitCode=2
@@ -243,8 +271,8 @@ async function main(){
   const [command,...args]=process.argv.slice(2)
   const arg=(k,def)=>{const i=args.indexOf(k);return i<0?def:args[i+1]}
   const dir=path.resolve(arg('--dir','.pitchapi-cache')),season=arg('--season',config.season)
-  if(!['plan','preflight','fetch','report'].includes(command))throw Error('Usage: plan|preflight|fetch|report [--dir PATH] [--season YYYY/YYYY] [--confirm]')
-  if(command==='fetch'&&!args.includes('--confirm'))throw Error('Large import requires --confirm')
+  if(!['plan','preflight','fetch','report','run'].includes(command))throw Error('Usage: plan|preflight|fetch|report|run [--dir PATH] [--season YYYY/YYYY] [--confirm]')
+  if(['fetch','run'].includes(command)&&!args.includes('--confirm'))throw Error('Large import requires --confirm')
   await fs.mkdir(dir,{recursive:true})
   const lock=path.join(dir,'.lock')
   let handle
@@ -252,12 +280,24 @@ async function main(){
   const c=new Client(dir)
   try{
     let plan
-    if(command==='plan'||command==='preflight'){
+    if(['plan','preflight','run'].includes(command)){
       try{plan=await readJson(path.join(dir,'manifest.json'))}catch(e){if(e.code!=='ENOENT')throw e;plan=await makePlan(c,season,dir)}
     }else plan=await readJson(path.join(dir,'manifest.json'))
-    if(plan.season!==season||plan.version!==1)throw Error('Manifest scope mismatch; use a different cache directory')
+    if(plan.season!==season||plan.version!==1||JSON.stringify(plan.endpoints)!==JSON.stringify(config.endpoints))throw Error('Manifest scope mismatch; use a different cache directory')
+    const verified=new Set(plan.leagues.map(l=>l.id)), seenMatches=new Set()
+    for(const l of config.leagues)if(l.expectedId&&!verified.has(l.expectedId))throw Error('Manifest league mismatch '+l.name)
+    for(const m of plan.matches){
+      const l=plan.leagues.find(x=>x.id===m.leagueId)
+      if(!l||seenMatches.has(m.id))throw Error('Invalid manifest match '+m.id)
+      const v=fixture(m.raw,l,season);if(v.id!==m.id||v.home!==m.home||v.away!==m.away||m.season!==season)throw Error('Manifest identity mismatch '+m.id)
+      seenMatches.add(m.id)
+    }
     if(command==='preflight')await preflight(c,plan)
-    if(command==='fetch'){await fetchAll(c,plan);await report(c,plan,dir)}
+    if(['fetch','run'].includes(command)){
+      let proof=null;try{proof=await readJson(path.join(dir,'preflight.json'))}catch(e){if(e.code!=='ENOENT')throw e}
+      if(proof?.manifestHash!==hash(JSON.stringify(plan)))await preflight(c,plan)
+      await fetchAll(c,plan);await report(c,plan,dir)
+    }
     if(command==='report')await report(c,plan,dir)
   }finally{await handle.close();await fs.unlink(lock)}
 }
