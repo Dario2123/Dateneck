@@ -1,0 +1,7 @@
+# PitchAPI staging schema
+
+The database schema is private (`pitchapi`), not exposed to the browser. The existing public players, player_stats and clubs remain untouched. Import will use a trusted PostgreSQL connection from a persistent runner; never use admin credentials in Vercel/client JS. Raw compressed endpoint responses stay on disk; database stores normalized match/season facts. No copy of full raw match/lineup payloads in the database, to limit storage use. No automatic public publication.
+
+Identity: provider IDs are opaque and distinct from Sofascore. A match belongs to exactly one league-season; a player's match team must be present in match_teams. All-season scope and team-specific scope are explicit (scope_key = all or team ID). Cross-provider links require verified evidence. No automatic name matching. Stats JSON permits observed metrics to vary while preserving null vs zero by absence. Season aggregates currently contain only allowlisted advanced metrics; basic season aggregation still needs validation. Unknown metric identifiers remain in cached responses/report.
+
+Database import must be transactional and independently validated; use only reviewed report/export files. Validate all row identities, match team membership, counts, duplicate keys and storage budget. No production publication until verified. A PostgreSQL direct or session pooler connection with TLS is suitable; set connection credentials locally, never in GitHub or chat. See https://supabase.com/docs/guides/database/connecting-to-postgres.
