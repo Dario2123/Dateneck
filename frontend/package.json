@@ -8,7 +8,11 @@
     "start": "next start",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "typecheck": "tsc --noEmit",
-    "pitchapi:probe": "node scripts/pitchapi-probe.mjs"
+    "pitchapi:probe": "node scripts/pitchapi-probe.mjs",
+    "pitchapi:plan": "node scripts/pitchapi-import.mjs plan",
+    "pitchapi:preflight": "node scripts/pitchapi-import.mjs preflight",
+    "pitchapi:fetch": "node scripts/pitchapi-import.mjs fetch",
+    "pitchapi:report": "node scripts/pitchapi-import.mjs report"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",

@@ -1,0 +1,18 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {resolveLeagues,fixture,joinPlayers,seasonSummaries,basicMetrics} from '../scripts/pitchapi-import.mjs'
+const league={id:'l_1Isor4',name:'Bundesliga',country_code:'GER'}
+const m=fixture({id:'m_ABC123',home_team:{id:'t_ABC123',name:'Home'},away_team:{id:'t_DEF123',name:'Away'},time_utc:'2026-09-01T12:00:00Z',score_home:1,score_away:0,league:{id:league.id}},league,'2026/2027')
+const target=[{name:'Bundesliga',country:'GER',aliases:['Bundesliga']}]
+const player={id:'p_ABC123',name:'Player'}
+const basic={players:[{player,team_id:m.home,stats:[{stats:[{key:'minutes_played',type:'integer',value:90},{key:'accurate_passes',type:'fractionWithPercentage',value:10,total:12}]}]}]}
+const advanced={players:[{player,team_id:m.home,minutes_played:90,passing:{progressive_passes:0,pass_accuracy:95},possession_value:{vaep_total:-.3}}]}
+test('country resolves duplicated league name',()=>assert.equal(resolveLeagues([{...league,id:'l_ABC123',country_code:'AUT'},league],target)[0].id,league.id))
+test('ambiguous league fails closed',()=>assert.throws(()=>resolveLeagues([league,{...league,id:'l_ABC123'}],target)))
+test('player join preserves zero and negative; fraction totals',()=>{const p=joinPlayers(m,basic,advanced,null)[0];assert.equal(p.advanced['passing.progressive_passes'],0);assert.equal(p.advanced['possession_value.vaep_total'],-.3);assert.equal(p.basic.accurate_passes__total,12);assert.equal(p.advanced['passing.pass_accuracy'],undefined)})
+test('team conflict rejected',()=>assert.throws(()=>joinPlayers(m,basic,{players:[{...advanced.players[0],team_id:m.away}]},null)))
+test('duplicate player rejected',()=>assert.throws(()=>joinPlayers(m,basic,{players:[advanced.players[0],advanced.players[0]]},null)))
+test('missing advanced metric is not zero; per90 observed minutes',()=>{const p=joinPlayers(m,basic,advanced,null)[0];const s=seasonSummaries([p,{...p,advanced:{},has_advanced:false}]).find(x=>x.team_id===null);assert.equal(s.minutes,180);assert.equal(s.metrics['possession_value.vaep_total'].per90,-.3);assert.equal(s.metrics['possession_value.vaep_total'].coverage,.5)})
+test('bench excluded from season aggregates',()=>{const p=joinPlayers(m,basic,advanced,null)[0];assert.equal(seasonSummaries([{...p,minutes:0}]).length,0)})
+test('confirmed starter mapped by provider ID',()=>{const p=joinPlayers(m,basic,advanced,{home:{confirmed:true,starters:[{player}],bench:[]},away:{confirmed:false}})[0];assert.equal(p.started,true)})
+test('unknown group shape rejected',()=>assert.throws(()=>basicMetrics({stats:[{unknown:[]}]})))

@@ -3,3 +3,7 @@ frontend/.env.local
 frontend/.env
 frontend/node_modules
 frontend/.next
+.pitchapi-cache/
+**/.pitchapi-cache/
+.env
+*.env.local

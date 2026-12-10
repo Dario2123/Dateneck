@@ -1,0 +1,89 @@
+{
+  "season": "2026/2027",
+  "dailyBudget": 13000,
+  "quotaReserve": 500,
+  "requestsPerSecond": 4,
+  "leagues": [
+    {
+      "name": "Bundesliga",
+      "country": "GER",
+      "aliases": [
+        "Bundesliga"
+      ]
+    },
+    {
+      "name": "2. Bundesliga",
+      "country": "GER",
+      "aliases": [
+        "2. Bundesliga"
+      ]
+    },
+    {
+      "name": "Premier League",
+      "country": "ENG",
+      "aliases": [
+        "Premier League"
+      ]
+    },
+    {
+      "name": "Championship",
+      "country": "ENG",
+      "aliases": [
+        "Championship"
+      ]
+    },
+    {
+      "name": "La Liga",
+      "country": "ESP",
+      "aliases": [
+        "LaLiga",
+        "La Liga"
+      ]
+    },
+    {
+      "name": "Serie A",
+      "country": "ITA",
+      "aliases": [
+        "Serie A"
+      ]
+    },
+    {
+      "name": "Ligue 1",
+      "country": "FRA",
+      "aliases": [
+        "Ligue 1"
+      ]
+    },
+    {
+      "name": "Eredivisie",
+      "country": "NED",
+      "aliases": [
+        "Eredivisie"
+      ]
+    },
+    {
+      "name": "Primeira Liga",
+      "country": "POR",
+      "aliases": [
+        "Primeira Liga",
+        "Liga Portugal",
+        "Liga Portugal Betclic"
+      ]
+    },
+    {
+      "name": "Super Lig",
+      "country": "TUR",
+      "aliases": [
+        "Super Lig",
+        "Süper Lig",
+        "Trendyol Süper Lig"
+      ]
+    }
+  ],
+  "endpoints": [
+    "players",
+    "advanced/players",
+    "advanced",
+    "lineups"
+  ]
+}
