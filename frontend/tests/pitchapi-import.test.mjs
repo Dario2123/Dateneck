@@ -37,3 +37,12 @@ test('persisted successful requests are reused across process instances',async()
   assert.equal(calls,1)
  }finally{await fs.rm(dir,{recursive:true,force:true})}
 })
+
+test('live dictionary uses display labels, canonical IDs and nested stat objects',()=>{
+ const p=basicMetrics({stats:[{key:'top_stats',stats:{'Accurate long balls':{key:'long_balls_accurate',stat:{type:'fractionWithPercentage',value:3,total:7}},'Expected assists (xA)':{key:'expected_assists',stat:{type:'double',value:0.12}}}}]})
+ assert.equal(p.long_balls_accurate,3)
+ assert.equal(p.long_balls_accurate__total,7)
+ assert.equal(p.expected_assists,.12)
+ assert.equal(p['Accurate long balls'],undefined)
+})
+test('nested array stats use canonical key',()=>assert.equal(basicMetrics({stats:[{stats:[{key:'goals',stat:{type:'integer',value:0}}]}]}).goals,0))

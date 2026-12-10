@@ -82,17 +82,28 @@ export function basicMetrics(p){
       items=Object.entries(raw).map(([key,v])=>{
         if(v===null)return {key,type:'missing'}
         if(typeof v!=='object'||Array.isArray(v))throw Error('Untyped stat '+key+' in group '+group.key)
-        if(v.key&&v.key!==key)throw Error('Conflicting stat identity '+key+' / '+v.key)
-        return {...v,key}
+        // Provider dictionary keys are translated display labels, not metric IDs.
+        // The nested key is canonical; the stat object contains the typed value.
+        const canonical=v.key??key
+        if(typeof canonical!=='string'||! /^[A-Za-z][A-Za-z0-9_]*$/.test(canonical))throw Error('Invalid canonical stat key '+canonical)
+        const stat=v.stat??v
+        if(!stat||typeof stat!=='object'||Array.isArray(stat))throw Error('Invalid stat payload '+canonical)
+        return {...stat,key:canonical}
       })
     }else throw Error('Unknown basic group shape: '+Object.keys(group).join(','))
-    for(const s of items){
+    for(const item of items){
+      const s=item?.stat?{...item.stat,key:item.key}:item
+      if(!s)continue
       if(typeof s.key!=='string'||!['integer','double','fractionWithPercentage','distanceWithPercentage','distance','speed','fantasyPoints'].includes(s.type))continue
       if(finite(s.value)){
         if(Object.hasOwn(out,s.key)&&out[s.key]!==s.value)throw Error('Conflicting basic key: '+s.key)
         out[s.key]=s.value
       }
-      if(finite(s.total))out[s.key+'__total']=s.total
+      if(finite(s.total)){
+        const k=s.key+'__total'
+        if(Object.hasOwn(out,k)&&out[k]!==s.total)throw Error('Conflicting basic total: '+s.key)
+        out[k]=s.total
+      }
     }
   }
   return out
@@ -221,7 +232,7 @@ async function preflight(c,plan){
     for(const e of plan.endpoints)await c.get(matchRoute(m,e))
     const b0=(await c.cached(matchRoute(m,'players'))).data
     const first=b0?rows(b0,'players').find(p=>p.stats?.some(g=>Object.keys(g.stats??g.items??g.values??g.statistics??{}).length))??rows(b0,'players')[0]:null
-    console.log('BASIC_SCHEMA',JSON.stringify({match:m.id,playerKeys:Object.keys(first?.player??{}),groups:(first?.stats??[]).map(g=>({keys:Object.keys(g),firstStat:Object.keys(Object.values(g.stats??g.items??g.values??g.statistics??g)[0]??{}),statKeys:Object.keys(g.stats??{}).slice(0,8)}))}))
+    console.log('BASIC_SCHEMA',JSON.stringify({match:m.id,playerKeys:Object.keys(first?.player??{}),groups:(first?.stats??[]).map(g=>({keys:Object.keys(g),firstStat:Object.keys(Object.values(g.stats??g.items??g.values??g.statistics??g)[0]??{}),examples:Object.entries(g.stats??{}).slice(0,8).map(([label,v])=>({label,key:v?.key,type:v?.stat?.type??v?.type,fields:Object.keys(v?.stat??v??{})}))}))}))
     const {players,parts}=await inspectMatch(c,m,plan.endpoints,false)
     for(const e of plan.endpoints)sampleBytes+=(await fs.stat(c.file(matchRoute(m,e)))).size
     const b=parts.players?rows(parts.players,'players'):[],a=parts['advanced/players']?rows(parts['advanced/players'],'players'):[]
