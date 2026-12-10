@@ -46,3 +46,11 @@ test('live dictionary uses display labels, canonical IDs and nested stat objects
  assert.equal(p['Accurate long balls'],undefined)
 })
 test('nested array stats use canonical key',()=>assert.equal(basicMetrics({stats:[{stats:[{key:'goals',stat:{type:'integer',value:0}}]}]}).goals,0))
+
+test('unkeyed provider metric is quarantined rather than invented or dropping the player',()=>{
+ const unmapped=[]
+ const p=basicMetrics({stats:[{key:'top_stats',stats:{'Unmapped display value':{key:'',stat:{type:'integer',value:42}},'Goals':{key:'goals',stat:{type:'integer',value:1}}}}]},unmapped)
+ assert.equal(p.goals,1)
+ assert.equal(Object.keys(p).length,1)
+ assert.deepEqual(unmapped,[{group:'top_stats',label:'Unmapped display value',provider_key:''}])
+})

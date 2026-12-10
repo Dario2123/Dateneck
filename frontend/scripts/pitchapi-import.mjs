@@ -70,7 +70,7 @@ function lineups(data,match){
   }
   return map
 }
-export function basicMetrics(p){
+export function basicMetrics(p,unmapped=[]){
   const out=Object.create(null)
   if(!p)return out
   if(!Array.isArray(p.stats))throw Error('Basic stats groups must be an array')
@@ -85,7 +85,11 @@ export function basicMetrics(p){
         // Provider dictionary keys are translated display labels, not metric IDs.
         // The nested key is canonical; the stat object contains the typed value.
         const canonical=v.key??key
-        if(typeof canonical!=='string'||! /^[A-Za-z][A-Za-z0-9_]*$/.test(canonical))throw Error('Invalid canonical stat key '+canonical)
+        if(typeof canonical!=='string'||! /^[A-Za-z][A-Za-z0-9_]*$/.test(canonical)){
+          // No invented metric ID. Preserve the full response in the raw cache.
+          unmapped.push({group:group.key??null,label:key,provider_key:v.key??null})
+          return null
+        }
         const stat=v.stat??v
         if(!stat||typeof stat!=='object'||Array.isArray(stat))throw Error('Invalid stat payload '+canonical)
         return {...stat,key:canonical}
@@ -94,7 +98,8 @@ export function basicMetrics(p){
     for(const item of items){
       const s=item?.stat?{...item.stat,key:item.key}:item
       if(!s)continue
-      if(typeof s.key!=='string'||!['integer','double','fractionWithPercentage','distanceWithPercentage','distance','speed','fantasyPoints'].includes(s.type))continue
+      if(typeof s.key!=='string'||! /^[A-Za-z][A-Za-z0-9_]*$/.test(s.key)){unmapped.push({group:group.key??null,label:item?.label??null,provider_key:s.key??null});continue}
+      if(!['integer','double','fractionWithPercentage','distanceWithPercentage','distance','speed','fantasyPoints'].includes(s.type))continue
       if(finite(s.value)){
         if(Object.hasOwn(out,s.key)&&out[s.key]!==s.value)throw Error('Conflicting basic key: '+s.key)
         out[s.key]=s.value
@@ -122,12 +127,13 @@ export function joinPlayers(match,basic,advanced,xi){
   for(const pid of new Set([...b.keys(),...a.keys()])){
     const bp=b.get(pid),ap=a.get(pid),p=ap??bp,teamId=p.team_id
     if(bp&&ap&&bp.team_id!==ap.team_id||l.has(pid)&&l.get(pid).teamId!==teamId)throw Error('Cross-endpoint team mismatch '+match.id+' / '+pid)
-    const stats=basicMetrics(bp)
+    const unmapped=[]
+    const stats=basicMetrics(bp,unmapped)
     const minutes=finite(ap?.minutes_played)?ap.minutes_played:finite(stats.minutes_played)?stats.minutes_played:finite(stats.minutesPlayed)?stats.minutesPlayed:finite(stats.minutes)?stats.minutes:null
     if(minutes!==null&&(minutes<0||minutes>150))throw Error('Invalid minutes '+match.id+' / '+pid)
     // Keep bench/unknown rows in raw cache; exclude from appearance/season aggregation.
     const metrics=Object.fromEntries(ADDITIVE.map(k=>[k,at(ap,k)]).filter(([,v])=>finite(v)))
-    result.push({match_id:match.id,league_id:match.leagueId,season:match.season,team_id:teamId,player_id:pid,player:{...bp?.player,...ap?.player},minutes,started:l.has(pid)?l.get(pid).started:null,lineup_position_id:l.get(pid)?.position_id??null,basic:stats,advanced:metrics,has_basic:!!bp,has_advanced:!!ap})
+    result.push({match_id:match.id,league_id:match.leagueId,season:match.season,team_id:teamId,player_id:pid,player:{...bp?.player,...ap?.player},minutes,started:l.has(pid)?l.get(pid).started:null,lineup_position_id:l.get(pid)?.position_id??null,basic:stats,unmapped_basic:unmapped,advanced:metrics,has_basic:!!bp,has_advanced:!!ap})
   }
   return result
 }
@@ -238,9 +244,9 @@ async function preflight(c,plan){
     const b=parts.players?rows(parts.players,'players'):[],a=parts['advanced/players']?rows(parts['advanced/players'],'players'):[]
     const observed=players.filter(p=>p.minutes>0)
     if(!observed.length||!a.length||!b.length||!observed.some(p=>Object.keys(p.basic).length>0))throw Error('Sample has no usable stats '+m.id)
-    console.log('SAMPLE',JSON.stringify({match:m.id,league:m.leagueId,basic:b.length,advanced:a.length,joined:players.length,appeared:observed.length,unknownMinutes:players.filter(p=>p.minutes===null).length,knownStarts:observed.filter(p=>p.started!==null).length,basicGroupKeys:Object.keys(b[0]?.stats?.[0]??{}),basicStatKeys:[...new Set(observed.flatMap(p=>Object.keys(p.basic)))].slice(0,40),advancedMetrics:[...new Set(players.flatMap(p=>Object.keys(p.advanced)))],teamAdvancedKeys:Object.keys(parts.advanced??{}),lineupKeys:Object.keys(parts.lineups??{})}))
+    console.log('SAMPLE',JSON.stringify({match:m.id,league:m.leagueId,basic:b.length,advanced:a.length,joined:players.length,appeared:observed.length,unknownMinutes:players.filter(p=>p.minutes===null).length,knownStarts:observed.filter(p=>p.started!==null).length,unmappedBasic:[...new Set(players.flatMap(p=>p.unmapped_basic.map(x=>JSON.stringify(x))))].map(JSON.parse),basicGroupKeys:Object.keys(b[0]?.stats?.[0]??{}),basicStatKeys:[...new Set(observed.flatMap(p=>Object.keys(p.basic)))].slice(0,40),advancedMetrics:[...new Set(players.flatMap(p=>Object.keys(p.advanced)))],teamAdvancedKeys:Object.keys(parts.advanced??{}),lineupKeys:Object.keys(parts.lineups??{})}))
   }
-  await atomic(path.join(c.dir,'preflight.json'),JSON.stringify({manifestHash:hash(JSON.stringify(plan)),samples:selected.map(m=>m.id),sampleCompressedBytes:sampleBytes,at:new Date().toISOString()}))
+  await atomic(path.join(c.dir,'preflight.json'),JSON.stringify({validatorVersion:2,manifestHash:hash(JSON.stringify(plan)),samples:selected.map(m=>m.id),sampleCompressedBytes:sampleBytes,at:new Date().toISOString()}))
   console.log('PREFLIGHT_OK',JSON.stringify({calls:c.calls,quotaRemaining:c.remaining,compressedSampleBytes:sampleBytes,projectedCompressedBytes:Math.ceil(sampleBytes/selected.length*plan.matches.length)}))
 }
 async function fetchAll(c,plan){
@@ -277,12 +283,14 @@ async function report(c,plan,dir){
       for(const p of r.players){playerRows.push(p);players.set(p.player_id,p.player)}
     }catch(e){issues.push({match:m.id,error:e.message})}
   }
+  const unmappedBasic=Object.create(null)
+  for(const p of playerRows)for(const u of p.unmapped_basic??[]){const k=JSON.stringify(u);unmappedBasic[k]=(unmappedBasic[k]??0)+1}
   const summary=seasonSummaries(playerRows)
   const writeRows=(name,rs)=>atomic(path.join(dir,'export',name+'.ndjson.gz'),gzipSync(rs.map(r=>JSON.stringify(r)).join('\n')+'\n'))
   await writeRows('players',[...players.values()]);await writeRows('teams',[...teams.values()]);await writeRows('matches',plan.matches)
   await writeRows('player_match_stats',playerRows);await writeRows('player_season_advanced',summary)
   await writeRows('team_match_advanced',teamAdvanced);await writeRows('lineups',lineupRows)
-  const meta={planned:plan.matches.length,complete,unavailable,coverage,missingOrInvalid:issues,players:players.size,playerMatchRows:playerRows.length,unknownMinutes:playerRows.filter(p=>p.minutes===null).length,seasonRows:summary.length,readyForReview:complete===plan.matches.length&&issues.length===0&&unavailable===0}
+  const meta={planned:plan.matches.length,complete,unavailable,coverage,unmappedBasic:Object.entries(unmappedBasic).map(([k,count])=>({...JSON.parse(k),count})),missingOrInvalid:issues,players:players.size,playerMatchRows:playerRows.length,unknownMinutes:playerRows.filter(p=>p.minutes===null).length,seasonRows:summary.length,readyForReview:complete===plan.matches.length&&issues.length===0&&unavailable===0}
   await atomic(path.join(dir,'export','report.json'),JSON.stringify(meta,null,2))
   console.log('REPORT',JSON.stringify({...meta,missingOrInvalid:issues.length}))
   if(!meta.readyForReview)process.exitCode=2
@@ -315,7 +323,7 @@ async function main(){
     if(command==='preflight')await preflight(c,plan)
     if(['fetch','run'].includes(command)){
       let proof=null;try{proof=await readJson(path.join(dir,'preflight.json'))}catch(e){if(e.code!=='ENOENT')throw e}
-      if(proof?.manifestHash!==hash(JSON.stringify(plan)))await preflight(c,plan)
+      if(proof?.validatorVersion!==2||proof?.manifestHash!==hash(JSON.stringify(plan)))await preflight(c,plan)
       await fetchAll(c,plan);await report(c,plan,dir)
     }
     if(command==='report')await report(c,plan,dir)
