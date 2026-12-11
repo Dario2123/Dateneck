@@ -81,7 +81,8 @@ async function normalize(sql:any,admin:any,run:any,f:any){
  if(js.length!==4||js.some((j:any)=>j.state!=='done'))throw Error('Endpoint coverage incomplete')
  const p:any={}
  for(const j of js){const e=config.endpoints.find(e=>j.route===matchRoute(f.match_id,e));const r=await read(sql,admin,j.object_path);if(!e||!r||r.route!==j.route||r.status!=='ok')throw Error('Missing cached endpoint');p[e]=r.data}
- const m=f.fixture,ps=joinPlayers(m,p.players,p['advanced/players'],p.lineups),teams=rows(p.advanced,'teams')
+ const lineupIssues:any[]=[]
+ const m=f.fixture,ps=joinPlayers(m,p.players,p['advanced/players'],p.lineups,lineupIssues),teams=rows(p.advanced,'teams')
  const ids=teams.map((t:any)=>id(t.team?.id,'t'))
  if(p.advanced.match_id!==m.id||ids.length!==2||!ids.includes(m.home)||!ids.includes(m.away))throw Error('Team identity conflict')
  const appeared=ps.filter((r:any)=>r.minutes>0)
@@ -99,7 +100,7 @@ async function normalize(sql:any,admin:any,run:any,f:any){
   const [cnt]=await tx`select count(*)::int n from pitchapi.player_match_stats where match_id=${m.id}`
   if(cnt.n!==ps.length)throw Error('Player count conflict')
   for(const t of teams)await tx`insert into pitchapi.team_match_stats(match_id,team_id,stats) values(${m.id},${t.team.id},${tx.json(t)}) on conflict do nothing`
-  await tx`update pitchapi.cloud_fixtures set state='done',error=null,diagnostics=${tx.json({players:ps.length,appeared:appeared.length,unknownMinutes:ps.filter((p:any)=>p.minutes===null).length,unmappedBasic:[...new Set(ps.flatMap((r:any)=>r.unmapped_basic.map((x:any)=>JSON.stringify(x))))].map(JSON.parse)})} where run_id=${run.id} and match_id=${m.id}`
+  await tx`update pitchapi.cloud_fixtures set state='done',error=null,diagnostics=${tx.json({players:ps.length,appeared:appeared.length,unknownMinutes:ps.filter((p:any)=>p.minutes===null).length,lineupIssues,unmappedBasic:[...new Set(ps.flatMap((r:any)=>r.unmapped_basic.map((x:any)=>JSON.stringify(x))))].map(JSON.parse)})} where run_id=${run.id} and match_id=${m.id}`
  })
 }
 Deno.serve(async(req)=>{
@@ -147,7 +148,7 @@ Deno.serve(async(req)=>{
    const fs=await sql`select f.* from pitchapi.cloud_fixtures f where f.run_id=${run.id} and f.state='pending' and (${run.phase}='running' or f.sample) and 4=(select count(*) from pitchapi.cloud_jobs j where j.run_id=f.run_id and j.match_id=f.match_id and j.state='done') order by f.match_id limit 3`
    for(const f of fs){if(Date.now()>deadline)break;try{await normalize(sql,admin,run,f)}catch(e){await sql`update pitchapi.cloud_fixtures set state='blocked',error=${safe(e)} where run_id=${run.id} and match_id=${f.match_id}`}}
    const [s]=await sql`select count(*)::int n,count(*) filter(where state='done')::int done,count(*) filter(where state='blocked')::int bad from pitchapi.cloud_fixtures where run_id=${run.id} and (${run.phase}='running' or sample)`
-   if(s.bad)await sql`update pitchapi.cloud_run set phase='blocked',last_error='Review blocked fixture(s)' where id=${run.id}`
+   if(s.bad&&(run.phase==='testing'||s.n===s.done+s.bad))await sql`update pitchapi.cloud_run set phase='blocked',last_error='Review blocked fixture(s)' where id=${run.id}`
    else if(s.n>0&&s.n===s.done)await sql`update pitchapi.cloud_run set phase=${run.phase==='testing'?'ready':'complete'},test_completed_at=case when ${run.phase}='testing' then now() else test_completed_at end,last_error=null where id=${run.id}`
   }
   return reply(200,{phase:run.phase,completed})

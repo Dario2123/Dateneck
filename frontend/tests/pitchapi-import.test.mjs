@@ -54,3 +54,22 @@ test('unkeyed provider metric is quarantined rather than invented or dropping th
  assert.equal(Object.keys(p).length,1)
  assert.deepEqual(unmapped,[{group:'top_stats',label:'Unmapped display value',provider_key:''}])
 })
+
+test('unused duplicate bench IDs are recorded without creating statistical facts',()=>{
+ const issues=[],other='p_DEF123'
+ const xi={home:{confirmed:true,starters:[{player_id:player.id}],subs:[{player_id:other,name:'First',shirt_number:'30'},{player_id:other,name:'Second',shirt_number:'77'}]},away:{confirmed:false}}
+ const ps=joinPlayers(m,basic,advanced,xi,issues)
+ assert.equal(ps.length,1);assert.equal(ps[0].started,true);assert.equal(issues.length,1);assert.equal(issues[0].player_id,other)
+})
+test('duplicate lineup ID with statistics remains rejected',()=>{
+ const xi={home:{confirmed:true,starters:[],subs:[{player_id:player.id},{player_id:player.id}]},away:{confirmed:false}}
+ assert.throws(()=>joinPlayers(m,basic,advanced,xi),/Duplicate lineup ID/)
+})
+test('duplicate starter ID remains rejected even without statistics',()=>{
+ const other='p_DEF123'
+ assert.throws(()=>joinPlayers(m,basic,advanced,{home:{confirmed:true,starters:[{player_id:other},{player_id:other}],subs:[]},away:{confirmed:false}}),/Duplicate lineup ID/)
+})
+test('duplicate lineup ID across teams remains rejected',()=>{
+ const other='p_DEF123'
+ assert.throws(()=>joinPlayers(m,basic,advanced,{home:{confirmed:true,starters:[],subs:[{player_id:other}]},away:{confirmed:true,starters:[],subs:[{player_id:other}]}}),/Duplicate lineup ID/)
+})

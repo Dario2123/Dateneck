@@ -41,7 +41,7 @@ export function playerIndex(data,match) {
   }
   return index
 }
-function lineups(data,match){
+function lineups(data,match,statIds,issues){
   const map=new Map()
   if(!data) return map
   if(data.match_id&&data.match_id!==match.id||data.home_team?.id&&data.home_team.id!==match.home||data.away_team?.id&&data.away_team.id!==match.away)throw Error('Lineup identity conflict '+match.id)
@@ -53,8 +53,18 @@ function lineups(data,match){
       if(!Array.isArray(arr)) {if(started)throw Error('Confirmed XI missing: '+match.id);continue}
       for(const row of arr){
         const pid=id(row.player_id??row.player?.id??row.id,'p')
-        if(map.has(pid)) throw Error('Duplicate lineup ID: '+match.id+' '+pid)
-        map.set(pid,{teamId,started,position_id:row.position_id??null,shirt_number:row.shirt_number??null})
+        const entry={teamId,started,position_id:row.position_id??null,shirt_number:row.shirt_number??null,name:row.name??row.player?.name??null}
+        if(map.has(pid)){
+          const previous=map.get(pid)
+          // Ambiguous unused bench records have no associated statistical facts.
+          // Keep the original payload, record the conflict, and never guess a player identity.
+          if(!statIds.has(pid)&&!previous.started&&!started&&previous.teamId===teamId){
+            issues.push({kind:'duplicate_unused_bench_id',player_id:pid,first:previous,duplicate:entry})
+            continue
+          }
+          throw Error('Duplicate lineup ID: '+match.id+' '+pid)
+        }
+        map.set(pid,entry)
       }
     }
   }
@@ -111,8 +121,8 @@ export const ADDITIVE=[
  'possession_value.xt_total','possession_value.vaep_total','possession_value.vaep_offensive','possession_value.vaep_defensive','possession_value.pv_total','possession_value.pv_offensive','possession_value.pv_defensive'
 ]
 const at=(o,k)=>k.split('.').reduce((v,p)=>v?.[p],o)
-export function joinPlayers(match,basic,advanced,xi){
-  const b=basic?playerIndex(basic,match):new Map(),a=advanced?playerIndex(advanced,match):new Map(),l=lineups(xi,match)
+export function joinPlayers(match,basic,advanced,xi,lineupIssues=[]){
+  const b=basic?playerIndex(basic,match):new Map(),a=advanced?playerIndex(advanced,match):new Map(),l=lineups(xi,match,new Set([...b.keys(),...a.keys()]),lineupIssues)
   const result=[]
   for(const pid of new Set([...b.keys(),...a.keys()])){
     const bp=b.get(pid),ap=a.get(pid),p=ap??bp,teamId=p.team_id
