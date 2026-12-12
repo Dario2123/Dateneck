@@ -22,13 +22,16 @@ Young talent scouting — filters by age, position, league and performance metri
 
 **How the score is calculated:**
 ```
-Score (per season) = (Ø rating of active top-5 starters + league avg × departed slots) / 5
+Score (per season) = (sum of ratings of active top-5 starters + league avg × unfilled slots) / 5
 ```
 - "Active" = not yet departed based on contract data or manual toggle
 - "Starter" = ≥ 5 appearances started in the current season
 - Contract data scraped from Transfermarkt
 
 ---
+
+### Kickbase
+Estimated fantasy points, expected points and value picks from available statistics. These are analytical estimates, not official Kickbase scores.
 
 ## Stack
 
@@ -63,8 +66,10 @@ npm run dev
 
 Requires `frontend/.env.local`:
 ```
-NEXT_PUBLIC_SUPABASE_URL=...
-NEXT_PUBLIC_SUPABASE_ANON_KEY=...
+SUPABASE_URL=...
+SUPABASE_ANON_KEY=...
+# Legacy NEXT_PUBLIC_SUPABASE_* names remain supported.
+# Never use the service-role key in the frontend or read API.
 ```
 
 ### Scripts (Python)
@@ -123,3 +128,16 @@ clubs (
   league         TEXT
 )
 ```
+
+## Consolidation
+
+Dateneck is the integration target for TalentLens and Cycle Radar. The consolidated frontend retains the five modules and uses a shared server-side read API. The default season remains the existing 2025/26 data snapshot, not a claim of live 2026/27 data.
+
+- `GET /api/players?league=Bundesliga&season=25/26` validates the league and season, reads ordered batches, and returns the selected season's stats.
+- `GET /api/last-updated` returns the latest available import timestamp.
+- The API uses the anonymous database role; RLS and read permissions must be verified in the target Supabase project. No production database changes are part of this branch.
+- The in-memory API limiter is per instance only.
+
+Run the initial unit tests with Node.js 22: `cd frontend && npm test`.
+
+See [integration notes](docs/consolidation.md) for the verification checklist and source attribution.

@@ -34,7 +34,7 @@ function HomeInner() {
           lineHeight: 1.7,
         }}>
           Scouting, Kaderanalyse & Bundesliga Squad Cycle Radar.
-          Vier Module, eine Plattform.
+          Fünf Module, eine Plattform.
         </p>
 
         {/* League pills */}
@@ -88,8 +88,15 @@ function HomeInner() {
           href="/cycle-radar"
           tag="04"
           title="CYCLE RADAR"
-          desc="Bundesliga Kaderzyklen 2025/26. Scatter-Diagramm: Ø Alter vs. Ø Sofascore Note — Prime, Transition, Rebuild, Stabil."
+          desc="Bundesliga Kaderzyklen 2025/26. Vierjahresprojektion mit Vertragsabläufen und simulierten Abgängen."
           metric="18 Bundesliga-Vereine"
+        />
+        <ModuleCard
+          href={`/kickbase?league=${currentLeague}`}
+          tag="05"
+          title="KICKBASE"
+          desc="Geschätzte Fantasy-Punkte, erwartete Punkte und Value Picks anhand verfügbarer Spielerstatistiken."
+          metric="Ranking · Value Picks"
         />
       </div>
     </div>

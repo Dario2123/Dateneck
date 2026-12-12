@@ -3,7 +3,6 @@ import './globals.css'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState, Suspense } from 'react'
-import { supabase } from '@/lib/supabase'
 
 const LEAGUES = [
   'Bundesliga',
@@ -45,19 +44,22 @@ function Nav() {
   const currentLeague = searchParams.get('league') || 'Bundesliga'
 
   useEffect(() => {
+    const controller = new AbortController()
     async function fetchLastUpdated() {
-      const { data } = await supabase
-        .from('player_stats')
-        .select('updated_at')
-        .order('updated_at', { ascending: false })
-        .limit(1)
-        .single()
-      if (data?.updated_at) {
-        const date = new Date(data.updated_at)
-        setLastUpdated(date.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' }))
+      try {
+        const res = await fetch('/api/last-updated', { signal: controller.signal })
+        if (!res.ok) return
+        const { updatedAt } = await res.json()
+        if (updatedAt && !controller.signal.aborted) {
+          const date = new Date(updatedAt)
+          setLastUpdated(date.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' }))
+        }
+      } catch {
+        // Optional timestamp; navigation stays usable.
       }
     }
     fetchLastUpdated()
+    return () => controller.abort()
   }, [])
 
   function selectLeague(league: string) {
@@ -173,6 +175,7 @@ function Nav() {
       <NavLink href={`/raw-stats?league=${currentLeague}`} active={path === '/raw-stats'} label="Raw Stats" />
       <NavLink href={`/moneyball?league=${currentLeague}`} active={path === '/moneyball'} label="Moneyball" />
       <NavLink href={`/talentlens-plus?league=${currentLeague}`} active={path === '/talentlens-plus'} label="TalentLens+" badge />
+      <NavLink href={`/kickbase?league=${currentLeague}`} active={path === '/kickbase'} label="Kickbase" />
       <NavLink href="/cycle-radar" active={path === '/cycle-radar'} label="Cycle Radar" />
       <NavLink href="/about" active={path === '/about'} label="About" />
 

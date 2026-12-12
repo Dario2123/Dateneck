@@ -1,0 +1,6 @@
+# Cloud ingestion
+
+Private queue, Storage and worker. Phase starts paused. Worker authenticates the scheduler using Vault. Configure PITCHAPI_API_KEY as an Edge Function secret in the dashboard. No keys in Git. Enable planning after health check: 11 catalogue/schedule requests then 2 sample fixtures (8 requests); stops at ready. Explicit phase transition to running required for the large download. Cache gzip responses in a private bucket with deterministic paths. Retries reuse persisted responses; a crash between external response and cache write can require one repeated request. No public table changes. Season aggregation and publication follow ingestion. No automated refresh yet.
+
+## Lineup data quality (2026-12-11)
+Provider match m_303qJY contains two different unused away bench records with the same ID; neither occurs in the basic or advanced player endpoint. Preserve raw payload, record both entries in fixture diagnostics and do not invent player identities. Duplicates involving stats, starters or opposing teams still quarantine the fixture. During a full run, isolated blocked fixtures no longer stop unrelated pending fixtures; completion stays blocked if any remain. Test phase and global quota/auth/capacity guards remain fail-closed. Live retry of m_303qJY succeeded using the four cached responses.
